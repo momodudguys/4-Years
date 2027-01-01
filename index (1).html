@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Our Garden</title>
+<link href="https://fonts.googleapis.com/css2?family=Gaegu:wght@700&family=Nunito:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{--sky:#25214a;--dusk:#6d4f8f;--leaf:#2f6b57;--rose:#ff9db5;--sun:#ffd876;--milk:#fff6ef}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:linear-gradient(var(--sky),var(--dusk) 60%,var(--leaf) 60%);color:var(--milk);font:16px/1.5 Nunito,sans-serif;text-align:center}
+main{max-width:480px;margin:auto;padding:24px 16px}
+h1,h2{font-family:Gaegu,cursive;margin:0}
+h1{font-size:2.6rem}h2{font-size:1.5rem}
+#garden{min-height:190px;display:flex;flex-wrap:wrap;align-content:flex-end;justify-content:center;gap:4px;font-size:28px;padding:12px 0}
+section{background:var(--milk);color:var(--sky);border-radius:22px;padding:18px;margin-top:14px}
+input,textarea,button{font:inherit;width:100%;border-radius:14px;padding:12px;margin-top:8px;border:2px solid var(--rose)}
+button{background:var(--rose);color:var(--sky);font-weight:700;cursor:pointer}
+button:disabled{opacity:.6}
+p{margin:8px 0;overflow-wrap:anywhere}
+[hidden]{display:none}
+</style>
+</head>
+<body>
+<main>
+<h1>Our Garden</h1>
+<p id="count"></p>
+<div id="garden"></div>
+
+<section id="login">
+  <h2>Who's here?</h2>
+  <input id="code" type="password" placeholder="Our secret code" aria-label="Our secret code">
+  <button data-who="pratik">I'm Pratik</button>
+  <button data-who="aaradhya">I'm Aaradhya</button>
+</section>
+
+<div id="home" hidden>
+  <section>
+    <h2>Water our garden</h2>
+    <p>When we both water on the same day, a flower blooms.</p>
+    <button id="water">Water 💧</button>
+  </section>
+  <section>
+    <h2 id="question"></h2>
+    <textarea id="answer" rows="3" maxlength="500" aria-label="Your answer"></textarea>
+    <button id="send">Send my answer</button>
+    <p id="reveal"></p>
+  </section>
+  <section>
+    <h2>Letters for later 💌</h2>
+    <div id="letters"></div>
+    <div id="write" hidden>
+      <input id="ltitle" maxlength="60" placeholder="Title, like: Open on your birthday" aria-label="Letter title">
+      <input id="ldate" type="date" aria-label="Opens on">
+      <textarea id="ltext" rows="6" maxlength="5000" placeholder="Write your letter" aria-label="Your letter"></textarea>
+      <button id="lsave">Seal this letter</button>
+    </div>
+  </section>
+</div>
+<p id="status" role="status"></p>
+</main>
+
+<script>
+// EDIT ME: paste your Firebase Realtime Database address here (no slash at the end)
+const DB = "";
+// EDIT ME: add as many questions as you like
+const QUESTIONS = [
+ "What made you smile today?",
+ "What do you want to do first when we meet?",
+ "Which memory of us did you think about lately?",
+ "What is something you're proud of this week?",
+ "Which song feels like us right now?",
+ "What food should we try together?",
+ "What do you need from me this week?",
+ "Where should our next pretend date be?",
+ "What is one small thing you love about us?",
+ "What are you looking forward to?"
+];
+
+const $ = id => document.getElementById(id);
+const today = new Date().toISOString().slice(0,10);
+const dayNo = Math.floor(Date.parse(today) / 864e5);
+let who, code, days = {};
+
+const load = () => { try { return JSON.parse(localStorage.getItem("garden-preview")) || {}; } catch { return {}; } };
+
+async function api(path, data) {
+  const res = await fetch(`${DB}/rooms/${encodeURIComponent(code)}/${path}.json`,
+    data ? {method:"PATCH", body:JSON.stringify(data)} : undefined);
+  if (!res.ok) throw new Error(res.status);
+  return res.json();
+}
+
+async function save(data) {
+  if (DB) await api(`days/${today}/${who}`, data);
+  else {
+    const all = load();
+    all[today] = all[today] || {};
+    all[today][who] = {...all[today][who], ...data};
+    try { localStorage.setItem("garden-preview", JSON.stringify(all)); } catch {}
+  }
+  await refresh();
+}
+
+let letters = {};
+const readLetters = () => { try { return JSON.parse(localStorage.getItem("garden-letters")) || {}; } catch { return {}; } };
+
+function showLetters() {
+  const now = new Date().toLocaleDateString("en-CA");
+  const list = Object.values(letters).sort((x,y) => x.date.localeCompare(y.date));
+  const open = [...$("letters").querySelectorAll("details[open]")].map(e => e.dataset.key);
+  $("letters").replaceChildren(...list.map(l => {
+    const ready = l.date <= now;
+    const el = document.createElement(ready ? "details" : "p");
+    if (!ready) { el.textContent = `🔒 ${l.title} (opens ${l.date})`; return el; }
+    const head = document.createElement("summary"), body = document.createElement("p");
+    head.textContent = `💌 ${l.title}`;
+    body.textContent = l.text;
+    body.style.whiteSpace = "pre-wrap";
+    el.dataset.key = l.date + l.title;
+    el.open = open.includes(el.dataset.key);
+    el.append(head, body);
+    return el;
+  }));
+  if (!list.length) $("letters").textContent = "No letters yet.";
+  $("write").hidden = who !== "pratik";
+}
+
+async function seal() {
+  const title = $("ltitle").value.trim(), date = $("ldate").value, text = $("ltext").value.trim();
+  if (!title || !date || !text) throw new Error("empty");
+  const entry = { [Date.now()]: { title, date, text } };
+  if (DB) await api("letters", entry);
+  else localStorage.setItem("garden-letters", JSON.stringify({ ...readLetters(), ...entry }));
+  $("ltitle").value = $("ldate").value = $("ltext").value = "";
+  await refresh();
+}
+
+async function refresh() {
+  letters = DB ? (await api("letters")) || {} : readLetters();
+  showLetters();
+  days = DB ? (await api("days")) || {} : load();
+  render();
+}
+
+function render() {
+  const weeks = {};
+  let flowers = "", n = 0;
+  Object.keys(days).sort().forEach(d => {
+    const { pratik:p, aaradhya:a } = days[d];
+    if (p?.w && a?.w) { flowers += ["🌷","🌸","🌼","🌺"][n++ % 4]; }
+    const week = Math.floor((Date.parse(d) / 864e5 + 3) / 7);
+    weeks[week] = weeks[week] || {};
+    if (p) weeks[week].p = 1;
+    if (a) weeks[week].a = 1;
+  });
+  const gold = Object.values(weeks).filter(w => w.p && w.a).length;
+  $("garden").textContent = "🌻".repeat(gold) + flowers || "🌱";
+  $("count").textContent = `${n} flowers and ${gold} sunflowers grown together`;
+
+  const other = who === "pratik" ? "aaradhya" : "pratik";
+  const name = other === "pratik" ? "Pratik" : "Aaradhya";
+  const mine = days[today]?.[who] || {};
+  const theirs = days[today]?.[other] || {};
+  $("water").disabled = !!mine.w;
+  $("water").textContent = mine.w ? "Watered today 💧" : "Water 💧";
+  $("answer").hidden = $("send").hidden = !!mine.a;
+  $("reveal").textContent = !mine.a ? `Answer to see what ${name} says.`
+    : theirs.a ? `You: ${mine.a}\n${name}: ${theirs.a}`
+    : `Sent 💌 Waiting for ${name}.`;
+  $("reveal").style.whiteSpace = "pre-line";
+}
+
+async function run(task) {
+  try { await task(); $("status").textContent = DB ? "" : "Preview mode: saved on this phone only."; }
+  catch { $("status").textContent = "Couldn't reach the garden. Check your internet and code, then try again."; }
+}
+
+document.querySelectorAll("[data-who]").forEach(b => b.onclick = () => run(async () => {
+  code = $("code").value.trim();
+  if (code.length < 8 || /[.#$\[\]\/]/.test(code)) { alert("Use 8 or more letters and numbers for the code."); throw 0; }
+  who = b.dataset.who;
+  await save({ v:1 });
+  $("login").hidden = true;
+  $("home").hidden = false;
+}));
+
+$("question").textContent = QUESTIONS[dayNo % QUESTIONS.length];
+$("lsave").onclick = () => {
+  if (!$("ltitle").value.trim() || !$("ldate").value || !$("ltext").value.trim()) return alert("Add a title, a date and your letter first.");
+  run(seal);
+};
+$("water").onclick = () => run(() => save({ w:true }));
+$("send").onclick = () => { const a = $("answer").value.trim(); if (a) run(() => save({ a })); };
+setInterval(() => { if (who) run(refresh); }, 20000);
+$("garden").textContent = "🌱";
+</script>
+</body>
+</html>
